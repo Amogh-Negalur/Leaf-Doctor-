@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LeafDoctor: crop disease detection</title>
+<meta name="claude:search" content="A crop disease website: upload a leaf photo for an AI diagnosis, search a library of crop disease records, and ask a farming assistant. Green field-guide look. A plant doctor tool.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef3e8;--card:#fff;--ink:#17301f;--mute:#556b5b;--leaf:#1f6b3a;--on:#fff;--rust:#a8471c;--line:#cdd9c6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1b13;--card:#18281d;--ink:#e6efe2;--mute:#a3b7a6;--leaf:#7ecb8f;--on:#0f1b13;--rust:#ef9566;--line:#2e4434}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1b13;--card:#18281d;--ink:#e6efe2;--mute:#a3b7a6;--leaf:#7ecb8f;--on:#0f1b13;--rust:#ef9566;--line:#2e4434}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",sans-serif}
+main{max-width:720px;margin:auto;padding:20px 16px}
+h1,h2{font-family:"Bricolage Grotesque",sans-serif;margin:0 0 6px;line-height:1.15}h1{font-size:2rem}
+p{margin:6px 0}small,.m{color:var(--mute)}
+nav{display:flex;gap:6px;margin:16px 0}nav button{flex:1}
+button,input,select{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+button{cursor:pointer;font-weight:600}button.go,nav button[aria-selected=true]{background:var(--leaf);color:var(--on);border-color:var(--leaf)}
+button:disabled{opacity:.5}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:10px 0}
+#drop{display:block;border:2px dashed var(--leaf);text-align:center;padding:28px;cursor:pointer}
+img{max-width:100%;max-height:260px;border-radius:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>input{flex:1;min-width:140px}
+details{background:var(--card);border-left:4px solid var(--rust);border-radius:6px;padding:10px 12px;margin:6px 0}summary{cursor:pointer}
+.msg{white-space:pre-wrap}.me{border-color:var(--leaf);margin-left:32px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>LeafDoctor</h1><p class="m">Photograph a sick leaf, find out what’s wrong, and what to do next.</p>
+<nav role="tablist"><button data-t="scan" aria-selected="true">Diagnose</button><button data-t="lib">Library</button><button data-t="chat">Assistant</button></nav>
+
+<section id="scan">
+<label id="drop" class="box">Tap to take or choose a leaf photo<input type="file" id="file" accept="image/*" hidden></label>
+<img id="prev" alt="Your leaf photo" hidden>
+<div class="row"><input id="note" placeholder="Crop or symptoms (optional)"><button class="go" id="run" disabled>Diagnose photo</button></div>
+<div class="box" id="live"><h2>Live detection</h2><p class="m">Hold one leaf steady and close. A frame is checked about every 10 seconds.</p><video id="vid" autoplay playsinline muted hidden style="width:100%;border-radius:8px"></video><button class="go" id="cam">Start camera</button><p id="liveOut" class="msg" aria-live="polite"></p></div>
+<div id="out" aria-live="polite"></div>
+</section>
+
+<section id="lib" hidden>
+<div class="row"><input id="q" placeholder="Search disease or crop"><select id="crop"></select><select id="type"></select></div>
+<p class="m" id="count"></p><div id="list"></div><button id="more">Show more</button>
+</section>
+
+<section id="chat" hidden>
+<div id="log" aria-live="polite"><div class="box msg">Ask me about symptoms, treatment or prevention for your crop.</div></div>
+<div class="row"><input id="ask" placeholder="Why are my tomato leaves curling?"><button class="go" id="send">Send</button></div>
+</section>
+<p><small>AI results can be wrong. Confirm with a local agriculture officer before spraying, and follow product labels.</small></p>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const T={F:["Fungal","Spots, mould, rust or rot that spreads in humid weather.","Remove infected parts, improve airflow, rotate crops, use resistant varieties. Apply a locally approved fungicide if it spreads."],
+O:["Water mould","Water-soaked patches, rapid rot or downy growth in wet conditions.","Improve drainage, avoid overhead watering, destroy infected plants. Use a locally approved oomycete fungicide early."],
+B:["Bacterial","Water-soaked spots, oozing, wilting or cankers.","Use clean seed, disinfect tools, avoid working wet plants. Copper sprays may slow spread."],
+V:["Viral","Mosaic, yellowing, curling or stunting.","No cure. Remove infected plants, control insect carriers, plant resistant or certified stock."],
+N:["Nematode","Stunting, yellowing and damaged or galled roots.","Test soil, rotate with non-hosts, solarise soil, use resistant varieties."],
+P:["Pest damage","Chewing, sap sucking, webbing or distorted growth.","Scout often, protect natural enemies, use traps or soap or oil sprays before stronger insecticides."],
+D:["Nutrient disorder","Patterned yellowing, scorched edges or poor growth.","Confirm with a soil or leaf test, correct pH, apply the missing nutrient."]};
+const DB=`F|Powdery mildew|Wheat,Barley,Oat,Grape,Apple,Mango,Pea,Cucumber,Pumpkin,Squash,Melon,Watermelon,Okra,Chili,Tomato,Sunflower,Mustard,Rose,Strawberry,Cherry,Peach,Papaya,Mung bean,Black gram,Sugar beet,Coriander,Cumin,Zucchini
+F|Anthracnose|Mango,Chili,Bean,Grape,Papaya,Banana,Avocado,Watermelon,Cucumber,Sorghum,Soybean,Cowpea,Strawberry,Guava,Pomegranate,Onion,Yam,Cashew,Citrus,Almond,Lentil,Melon
+F|Fusarium wilt|Tomato,Banana,Cotton,Chickpea,Pigeon pea,Watermelon,Melon,Cucumber,Pea,Lentil,Flax,Cabbage,Basil,Strawberry,Guava,Chili,Eggplant,Spinach,Sweet potato,Date palm,Onion,Cumin
+F|Verticillium wilt|Cotton,Potato,Tomato,Eggplant,Strawberry,Olive,Sunflower,Hop,Mint,Alfalfa,Avocado,Almond,Pistachio,Raspberry,Chili,Canola
+F|Damping-off and root rot (Rhizoctonia)|Rice,Cotton,Potato,Soybean,Bean,Sugar beet,Cabbage,Lettuce,Carrot,Peanut,Tobacco,Canola,Radish,Cauliflower,Mung bean,Pea
+F|Grey mould|Strawberry,Grape,Tomato,Lettuce,Raspberry,Blueberry,Rose,Kiwi,Bean,Chickpea,Eggplant,Chili,Onion,Apple,Pear,Sunflower,Cucumber,Blackberry
+F|White mould (Sclerotinia)|Canola,Soybean,Bean,Sunflower,Lettuce,Carrot,Peanut,Pea,Cabbage,Mustard,Tobacco,Potato,Celery,Coriander
+F|Rust|Wheat,Barley,Oat,Maize,Sorghum,Soybean,Bean,Coffee,Sugarcane,Groundnut,Lentil,Pea,Sunflower,Garlic,Onion,Asparagus,Apple,Pear,Fig,Pearl millet,Flax,Plum,Mint,Raspberry,Rose
+F|Alternaria leaf spot or blight|Tomato,Potato,Carrot,Cabbage,Cauliflower,Broccoli,Mustard,Canola,Onion,Cotton,Sunflower,Apple,Sesame,Wheat,Cumin,Pomegranate,Citrus,Pear,Radish,Watermelon
+F|Cercospora leaf spot|Sugar beet,Peanut,Soybean,Maize,Okra,Chili,Coffee,Mung bean,Black gram,Spinach,Carrot,Celery,Banana,Olive,Cowpea,Eggplant,Rice,Sesame
+F|Septoria leaf spot|Tomato,Wheat,Barley,Blueberry,Celery,Lettuce,Parsley,Soybean,Pistachio,Oat
+F|Charcoal rot|Soybean,Maize,Sorghum,Sesame,Sunflower,Chickpea,Cotton,Mung bean,Jute,Peanut
+F|Southern blight (Sclerotium)|Peanut,Tomato,Chili,Soybean,Sugar beet,Chickpea,Sweet potato,Eggplant,Ginger
+F|Blast|Rice,Finger millet,Foxtail millet,Wheat
+F|Smut|Maize,Sugarcane,Sorghum,Wheat,Barley,Oat,Pearl millet,Onion,Rice
+F|Ergot|Rye,Wheat,Barley,Sorghum,Pearl millet
+F|Scab|Apple,Pear,Pecan,Peach,Citrus,Loquat,Potato
+F|Black rot|Grape,Apple,Sweet potato,Orchid
+F|Dieback|Mango,Citrus,Chili,Rose,Grape,Neem
+O|Late blight|Potato,Tomato
+O|Downy mildew|Grape,Cucumber,Melon,Pumpkin,Squash,Lettuce,Onion,Spinach,Pearl millet,Maize,Sorghum,Cabbage,Cauliflower,Mustard,Pea,Soybean,Sunflower,Basil,Hop,Watermelon
+O|Phytophthora rot|Citrus,Avocado,Pineapple,Cocoa,Chili,Soybean,Strawberry,Raspberry,Apple,Papaya,Rubber,Coconut,Black pepper,Cherry
+O|Pythium soft rot|Ginger,Turmeric,Tobacco,Cucumber,Spinach,Papaya,Cotton,Maize
+B|Bacterial wilt|Tomato,Potato,Eggplant,Chili,Banana,Ginger,Tobacco,Peanut,Cucumber,Melon
+B|Bacterial leaf spot or blight|Rice,Cotton,Bean,Soybean,Tomato,Chili,Mango,Pomegranate,Sesame,Peach,Lettuce,Pea,Cassava,Mung bean,Walnut
+B|Soft rot|Potato,Carrot,Cabbage,Onion,Lettuce,Celery,Radish,Orchid
+B|Crown gall|Apple,Peach,Grape,Cherry,Rose,Walnut,Almond,Raspberry
+B|Black rot (Xanthomonas)|Cabbage,Cauliflower,Broccoli,Kale,Radish
+B|Canker|Citrus,Kiwi,Stone fruit,Tomato
+B|Fire blight|Apple,Pear,Quince,Loquat
+V|Mosaic virus|Tomato,Tobacco,Cucumber,Cassava,Sugarcane,Maize,Soybean,Bean,Okra,Papaya,Squash,Lettuce,Apple,Mung bean,Chili,Potato,Alfalfa,Cowpea
+V|Leaf curl virus|Tomato,Chili,Cotton,Papaya,Tobacco,Okra
+N|Root-knot nematode|Tomato,Eggplant,Okra,Cucumber,Carrot,Cotton,Tobacco,Banana,Guava,Pomegranate,Coffee,Black pepper,Soybean,Chili,Melon
+P|Aphids|Wheat,Mustard,Cabbage,Cotton,Potato,Bean,Okra,Apple,Peach,Lettuce,Cowpea,Sorghum,Chili,Melon
+P|Whitefly|Cotton,Tomato,Eggplant,Okra,Cassava,Sugarcane,Coconut,Cucumber
+P|Spider mites|Tomato,Cotton,Strawberry,Eggplant,Bean,Apple,Tea,Okra,Cucumber,Rose
+P|Thrips|Onion,Chili,Cotton,Grape,Mango,Peanut,Rose,Garlic
+D|Nitrogen deficiency|Rice,Wheat,Maize,Cotton,Sugarcane,Potato,Tomato,Citrus,Banana,Canola
+D|Iron deficiency|Soybean,Peanut,Citrus,Sorghum,Rice,Grape,Peach,Blueberry
+D|Potassium deficiency|Banana,Cotton,Potato,Maize,Tomato,Alfalfa,Coconut,Soybean
+D|Zinc deficiency|Rice,Maize,Wheat,Citrus,Apple,Pecan,Bean
+D|Magnesium deficiency|Cotton,Potato,Tomato,Citrus,Grape,Banana,Maize,Apple
+D|Boron deficiency|Sugar beet,Cauliflower,Apple,Sunflower,Canola,Papaya,Mango,Celery
+P|Leaf miners|Tomato,Citrus,Bean,Spinach,Pea,Peanut,Celery,Cucumber
+P|Mealybugs|Cotton,Cassava,Papaya,Grape,Pineapple,Coffee,Guava,Sugarcane
+P|Fruit flies|Mango,Guava,Melon,Peach,Citrus`
+.split("\n").flatMap(l=>{const[t,n,h]=l.split("|");return h.split(",").map(c=>({t,n,c}))});
+
+let shown=30,sample=null,img=null,history=[];
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+function fill(s,label,items){s.add(new Option(label,""));items.forEach(([v,x])=>s.add(new Option(x,v)))}
+fill($("crop"),"All crops",[...new Set(DB.map(d=>d.c))].sort().map(c=>[c,c]));
+fill($("type"),"All causes",Object.entries(T).map(([k,v])=>[k,v[0]]));
+function render(){
+ const words=$("q").value.toLowerCase().split(/\s+/);
+ const r=DB.filter(d=>(!$("crop").value||d.c===$("crop").value)&&(!$("type").value||d.t===$("type").value)&&words.every(w=>(d.n+" "+d.c).toLowerCase().includes(w)));
+ $("count").textContent=r.length?`${r.length} of ${DB.length} crop disease records`:"No matches. Try another word or ask the assistant.";
+ $("list").replaceChildren(...r.slice(0,shown).map(d=>{const x=el("details");x.append(el("summary",`${d.c}: ${d.n}`),el("p",`${T[d.t][0]}. Typical signs: ${T[d.t][1]}`),el("p",`What to do: ${T[d.t][2]}`));
+  const b=el("button","Ask for crop-specific advice");b.onclick=()=>{tab("chat");$("ask").value=`Symptoms and treatment of ${d.n} on ${d.c}`;send()};x.append(b);return x}));
+ $("more").hidden=r.length<=shown;
+}
+["q","crop","type"].forEach(i=>$(i).oninput=()=>{shown=30;render()});
+$("more").onclick=()=>{shown+=30;render()};
+let stream=null,timer=null,busy=false,scans=0;
+function stopCam(msg){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;$("vid").hidden=true;$("cam").textContent="Start camera";if(msg)$("liveOut").textContent=msg}
+async function scanFrame(){
+ const s=stream,v=$("vid");if(!s)return;
+ if(busy||!v.videoWidth){timer=setTimeout(scanFrame,1000);return}
+ busy=true;
+ try{const c=document.createElement("canvas"),k=Math.min(1,800/v.videoWidth);c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));
+  const r=await sample("Plant disease check of one camera frame. Reply in at most 3 short plain lines: crop, likely problem with confidence, first action. If no clear leaf or plant is visible, say: Point the camera closer at a leaf.",{images:[blob],cache:false,modelTier:"quick"});
+  if(stream===s)$("liveOut").textContent=r.text;
+ }catch(e){if(stream===s)stopCam(fail(e))}
+ busy=false;
+ if(stream!==s)return;
+ if(++scans>=12)stopCam($("liveOut").textContent+"\n\nCamera paused after 12 checks. Start again to continue.");else timer=setTimeout(scanFrame,10000);
+}
+$("cam").onclick=async()=>{
+ if(stream)return stopCam();
+ if(!sample){$("liveOut").textContent="Live detection needs AI access. Open this page in Claude while signed in.";return}
+ $("cam").disabled=true;
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});$("vid").srcObject=stream;$("vid").hidden=false;$("cam").textContent="Stop camera";$("liveOut").textContent="Checking…";scans=0;scanFrame()}
+ catch(e){stopCam("The camera couldn’t be opened here. Check camera permission, or use the photo button above, which can take a picture on phones.")}
+ $("cam").disabled=false;
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&stream)stopCam()});
+function tab(t){if(t!=="scan"&&stream)stopCam();document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==t);document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===t))}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
+const fail=e=>e&&e.code==="rate_limited"?"Too many requests. Wait a minute and try again.":"The AI couldn’t answer. Check that you allowed AI access, then try again.";
+$("file").onchange=e=>{img=e.target.files[0]||null;if(!img)return;$("prev").src=URL.createObjectURL(img);$("prev").hidden=false;$("run").disabled=!sample;$("out").replaceChildren()};
+$("run").onclick=async()=>{
+ const box=el("div","Examining your leaf…","box msg");$("out").replaceChildren(box);$("run").disabled=true;
+ try{await sample(`You are a plant pathologist. Examine the photo. Grower's note: "${$("note").value}". In plain text give: Crop, Likely problem, Confidence (low/medium/high), Signs seen, Treatment, Prevention, Other possibilities. If it is not a plant or too unclear, say so and ask for a better photo. Under 200 words.`,{images:[img],cache:false,onText:({text})=>box.textContent=text})}
+ catch(e){box.textContent=fail(e)}
+ $("run").disabled=false;
+};
+async function send(){
+ const q=$("ask").value.trim();if(!q||$("send").disabled)return;
+ const a=el("div","Thinking…","box msg");$("log").append(el("div",q,"box msg me"),a);$("ask").value="";
+ if(!sample){a.textContent="The assistant needs AI access. Open this page in Claude while signed in.";return}
+ $("send").disabled=true;
+ const turns=[...history.slice(-8),{role:"user",content:q}];
+ const sys="You are LeafDoctor's farming assistant. Answer crop health questions briefly in plain text, in the user's language. Prefer safe, integrated methods and say to follow local labels.\n\n";
+ try{const r=await sample(turns.map((m,i)=>i?m:{role:m.role,content:sys+m.content}),{cache:false,onText:({text})=>a.textContent=text});history=[...turns,{role:"assistant",content:r.text}]}
+ catch(e){a.textContent=fail(e)}
+ $("send").disabled=false;
+}
+$("send").onclick=send;$("ask").onkeydown=e=>{if(e.key==="Enter")send()};
+render();
+(async()=>{
+ try{sample=await window.claude?.use("sample");
+  const lim=sample&&await sample.limits();
+  if(sample&&lim.images){$("run").disabled=!img;return}
+ }catch(e){}
+ $("out").replaceChildren(el("p","Photo diagnosis isn’t available in this view. The library still works.","m"));
+ $("run").onclick=null;$("file").onchange=null;$("drop").hidden=true;
+})();
+</script></body></html>
